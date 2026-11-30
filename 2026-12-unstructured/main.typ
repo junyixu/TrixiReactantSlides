@@ -1,0 +1,303 @@
+#import "@preview/touying:0.6.1": *
+#import themes.metropolis: *
+
+#show: metropolis-theme.with(
+  aspect-ratio: "16-9",
+  footer: self => self.info.title,
+  config-info(
+    title: [Unstructured meshes on TPUs],
+    subtitle: [Array code on unstructured, locally refined and nonconforming P4est meshes],
+    author: [Junyi Xu],
+    date: datetime(year: 2026, month: 12, day: 1),
+    institution: [Summer research],
+  ),
+)
+
+#set text(font: "Adwaita Sans", size: 19pt)
+#show raw: set text(font: "Fira Code", size: 0.9em, features: (calt: 0))  // no `===` ligature
+#set table(inset: (x: 6pt, y: 4pt), stroke: 0.5pt + luma(180))
+#show table: set text(size: 15pt)
+
+#let ok = text(fill: rgb("#2e7d32"), weight: "bold")[✓]
+#let no = text(fill: rgb("#c62828"), weight: "bold")[✗]
+#let warn = text(fill: rgb("#ef6c00"), weight: "bold")[!]
+#let small(body) = block(above: 0.8em, text(size: 12.5pt, fill: luma(70), body))
+#let hi(body) = text(fill: rgb("#1565c0"), weight: "bold", body)
+
+// schematic tree: an m × m block of elements (side s); `fine`: which half is refined once more
+#let cells(m, s) = grid(
+  columns: m,
+  ..range(m * m).map(_ => rect(width: s / m, height: s / m, stroke: 0.35pt + luma(90))),
+)
+#let cells-half(m, s) = grid(
+  columns: calc.quo(m, 2),
+  ..range(calc.quo(m * m, 2)).map(_ => rect(width: s / m, height: s / m, stroke: 0.35pt + luma(90))),
+)
+#let tree(m, s, fine: none) = box(stroke: 1.4pt + black, {
+  if fine == "left" {
+    grid(columns: 2, cells-half(2 * m, s), cells-half(m, s))
+  } else {
+    cells(m, s)
+  }
+})
+
+#title-slide()
+
+= Outline <touying:hidden>
+
+#outline(title: none, indent: 1em, depth: 1)
+
+= The question
+
+== How far is the array code from unstructured meshes?
+
+#grid(
+  columns: (1.75fr, 1fr),
+  gutter: 1em,
+  [
+    #set text(size: 15pt)
+    Your question: is there a hard limit for unstructured meshes, or only a different way to
+    write them? I compared meshes that differ *only* in connectivity and refinement:
+
+    - *Fixed*: Trixi's "flag" domain (curved), linear advection, Dirichlet boundaries,
+      polynomial degree 3, weak form, Float32.
+    - *Unstructured*: Trixi's Abaqus file, 24 trees. *Structured*: a 4 × 6 brick of trees, same
+      mapping. Both are `P4estMesh`.
+    - *E29 (uniform)*: every tree refined $L$ times.
+    - *E30 (new)*: refined $L$ times, then *half of the domain once more*: 12 of the 24 trees as a
+      whole (#hi[per-tree levels], mortars only between trees), or the left half of every tree
+      (#hi[local refinement], mortars inside every tree). All four E30 meshes have
+      $24 (4^L + 4^(L+1)) \/ 2$ elements.
+  ],
+  [
+    #set align(center)
+    #let pair(a, b) = grid(columns: 2, gutter: 3pt, a, b)
+    #pair(tree(4, 3em), tree(4, 3em))
+    #text(size: 12pt)[uniform (E29)]
+    #v(0.3em)
+    #pair(tree(8, 3em), tree(4, 3em))
+    #text(size: 12pt)[per-tree levels (E30)]
+    #v(0.3em)
+    #pair(tree(4, 3em, fine: "left"), tree(4, 3em, fine: "left"))
+    #text(size: 12pt)[local refinement (E30)]
+    #v(0.2em)
+    #text(size: 11pt, fill: luma(70))[Thick: trees; thin: elements. 2 of the 24 trees.]
+  ],
+)
+
+== Ways to find the neighbours of a face
+
+#table(
+  columns: (1.25fr, 3fr, auto, auto),
+  [*Path*], [*Neighbour values*], [*Unstructured*], [*Local refinement*],
+  [gather], [one gather per element face (index = data)], [#ok], [#ok],
+  [`faces`], [slices of one brick-shaped block, no gather], [#no], [#no],
+  [tree blocks (E29)], [slices inside each tree; one gather of *whole tree faces* between trees], [#ok],
+  [#no],
+  [multi-level tree blocks (*new*)], [as above, trees grouped by level; mortars on tree faces], [#ok],
+  [per tree only],
+  [fused Pallas (E29)], [one TPU kernel per RK stage on tree blocks; tree faces gathered by XLA], [#ok],
+  [#no],
+)
+
+#[
+  #set text(size: 15pt)
+  - On a TPU a gather costs about 8 ns *per index*, almost independent of how much each index reads
+    (E6). One index per element face is slow; one index per tree face (hundreds of nodes) costs
+    about as much as a copy.
+  - All paths call Trixi's pointwise functions unchanged and agree with Trixi's `rhs!` to round-off
+    (Float64, $<= 4 dot 10^(-13)$).
+]
+
+= Uniform refinement (E29)
+
+== Uniform meshes: connectivity costs nothing
+
+1.57 M elements (25 M nodes), time per RK step, Float32:
+
+#table(
+  columns: (2.4fr, auto, auto),
+  [], [*unstructured (24 trees)*], [*structured (brick)*],
+  [A40, Trixi's KA kernels], [≈ 37 ms], [≈ 37 ms],
+  [A40, array code, gather], [33.2 ms], [36.9 ms],
+  [A40, array code, tree blocks], [28.1 ms], [30.5 ms],
+  [v5e, array code, gather], [out of memory#super[a]], [out of memory#super[a]],
+  [v5e, array code, tree blocks], [46.7 ms], [—],
+  [v5e, array code, slices (`faces`)], [—], [27.2 ms],
+  [v5e, one Pallas kernel per RK stage], [*9.30 ms*], [*7.11 ms*#super[b]],
+)
+
+#[
+  #set text(size: 15pt)
+  - With the same tree-block layout, the unstructured and the brick mesh take the same time (within
+    1%) on both XLA and Pallas. The unstructured connectivity costs only the gather between trees:
+    96 indices, each a whole tree face.
+  - What is slow on the TPU is one gather per element face (25–40× slower than slices at 393 k
+    elements). On the A40 the same gather code is a bit faster than Trixi's own kernels.
+]
+
+#small[
+  #super[a] 22 GB of temporaries; the v5e has 16 GB. #super[b] One block for the whole brick; with
+  24 tree blocks also 9.30 ms.
+]
+
+= Nonuniform refinement and mortars (E30)
+
+== Mortars between trees of different levels
+
+#grid(
+  columns: (1.1fr, 1fr),
+  gutter: 1em,
+  [
+    #set text(size: 14pt)
+    Trees are grouped by level; each group's state is one array
+    $(n, n, T_g, m_g, m_g)$. A tree face meets
+
+    - the boundary: Dirichlet values,
+    - a tree of the *same* level: one gather of whole tree faces (E29),
+    - a *coarser* tree: the fine face takes the L2 projection of the coarse face (Trixi's
+      `prolong2mortars!`), from the *same* gather,
+    - a *finer* tree: the coarse face takes $-2 times$ the reverse projection of the fine side's
+      fluxes, gathered from the finer group. The mortar flux is computed once, on the fine side.
+
+    With Gauss–Lobatto nodes the upper projection is the lower one reversed, so a tree face that
+    runs the other way is handled by reversing the whole projected face. As in E29, each tree face
+    needs a single "same/reversed" flag.
+  ],
+  [
+    #set text(size: 14pt)
+    ```julia
+    # fine side: coarse faces projected
+    # onto the twice finer face (n 2m, T)
+    PL = Fl * reshape(F, n, :)
+    PU = Fu * reshape(F, n, :)
+    # (l, half, element along the face)
+    proj = cat(PL, PU; dims = 2)
+
+    # coarse side: fine fluxes gathered,
+    # reverse projected
+    G = reshape(fine_flux, n, 2, :)
+    -2 .* (Rl * G[:, 1, :] .+ Ru * G[:, 2, :])
+    ```
+    #small[
+      *Mortar*: Trixi's coupling across a face between elements of different size. With the 2:1
+      balance of p4est, one large face meets two small faces in 2D.
+    ]
+  ],
+)
+
+== Correctness, and a CFL number that is too large
+
+#table(
+  columns: (2.6fr, 1.6fr),
+  [*Check*], [*Result*],
+  [`rhs!` vs Trixi, Float64, all four meshes, gather and multi-level tree blocks], [$<= 4.1 dot 10^(-13)$],
+  [whole simulation to $t = 0.2$, Float64, CPU], [$<= 1.5 dot 10^(-11)$],
+  [whole simulation, Float32, CFL 0.7: v5e, A40 and CPU, all paths], [#ok all within test tolerance,
+    same number of steps as Trixi],
+  [whole simulation, Float32, CFL 1.4], [#no 3 of 4 meshes off by up to 100% (linf)],
+)
+
+#[
+  #set text(size: 15pt)
+  - The conforming flag elixir uses CFL 1.4. With mortars this is at the stability limit: Trixi's
+    own Float64 solution on the locally refined mesh has a 14× larger linf error than with CFL 0.7,
+    and Float32 round-off grows into an O(1) difference. Gather and tree blocks behave the same, and
+    Float64 agrees with Trixi to $10^(-12)$.
+  - With CFL 0.7, the value of Trixi's own nonconforming flag elixir
+    (`elixir_advection_amr_unstructured_flag.jl`), everything passes. The timings use a fixed time step
+    and are not affected.
+]
+
+== Speed on the TPU: per-tree levels as fast as uniform meshes
+
+983 k elements (15.7 M nodes, $L = 7$), v5e, Float32:
+
+#table(
+  columns: (2.6fr, auto, auto, auto),
+  [], [*`rhs!`*], [*RK step*], [*per node and step*],
+  [gather, per-tree levels, unstructured / brick], [78.7 / 72.5 ms], [436 / 405 ms#super[a]], [26–28 ns],
+  [gather, local refinement, unstructured / brick], [79.0 / 72.7 ms], [—], [—],
+  [*multi-level tree blocks*, unstructured / brick], [*2.92 / 2.97 ms*], [*17.0 / 17.1 ms*], [*1.08 ns*],
+  [for comparison: uniform tree blocks, 1.57 M elements (E29)], [10.6 ms], [46.7 ms], [1.86 ns],
+  [for comparison: uniform, one Pallas kernel per RK stage (E29)], [—], [9.30 ms], [0.37 ns],
+)
+
+#[
+  #set text(size: 15pt)
+  - Per-tree levels: the tree blocks with mortars are *25× faster* than the gather (`rhs!`).
+    Unstructured and brick still take the same time.
+  - The mortars cost nothing measurable: per node, the multi-level mesh is even faster than the
+    uniform one (unexplained so far, see next steps).
+  - Local refinement inside the trees: only the gather works, and it is as slow as the gather on the
+    per-tree mesh (245 k elements: 72.5 vs 72.4 ms per step).
+]
+
+#small[#super[a] One program for the whole time loop; with host loops (best for the gather at 245 k
+  elements) about 5 × `rhs!`.]
+
+== The same code on an A40
+
+983 k elements ($L = 7$), time per RK step, Float32:
+
+#table(
+  columns: (2.4fr, auto, auto, auto),
+  [], [*A40*], [*v5e*], [*v5e / A40*],
+  [gather, per-tree levels (unstructured)], [19.6 ms], [≈ 400 ms], [≈ 20×],
+  [gather, local refinement (unstructured)], [19.8 ms], [—], [],
+  [multi-level tree blocks (unstructured)], [*12.9 ms*], [17.0 ms], [1.3×],
+  [multi-level tree blocks (brick)], [14.0 ms], [17.1 ms], [1.2×],
+)
+
+#[
+  #set text(size: 15pt)
+  - On the GPU the gather is cheap: tree blocks are only 1.5× faster. *Local refinement on a GPU
+    needs nothing new*; on a TPU it needs a new data layout (next slide).
+  - With XLA alone the A40 is faster and cheaper per step (\$0.59/h vs about \$1.20/h for an on-demand
+    v5e): 2.7× lower cost per step. The TPU wins only with Pallas kernels (E26–E29), which do not
+    have mortars yet.
+  - Trixi's GPU (KernelAbstractions) path does not support mortars, so there is no Trixi GPU
+    baseline for these meshes.
+]
+
+= Summary and next steps
+
+== Answer: no hard limit, but the layout matters on TPUs
+
+#table(
+  columns: (2fr, 1.1fr, 1.1fr, 1.6fr),
+  [*Mesh*], [*A40, XLA*], [*v5e, XLA*], [*v5e, Pallas*],
+  [unstructured, uniform], [#ok], [#ok tree blocks], [#ok (E29)],
+  [unstructured, per-tree levels (mortars between trees)], [#ok], [#ok multi-level tree blocks],
+  [#warn mortars not yet in the kernel],
+  [local refinement inside trees (AMR)], [#ok gather], [#warn gather 20× slower], [#no needs block layout],
+)
+
+#[
+  #set text(size: 15pt)
+  - On a TPU the cost is set by the *number of gather indices*, not by whether the mesh is unstructured.
+    Whatever can be grouped into large regular blocks (trees, or levels of trees) runs at slice speed,
+    mortars included.
+  - True AMR refines inside the trees, so the blocks must be smaller and fixed in size, for example
+    16 × 16 elements: slices inside a block, block faces gathered, mortars between blocks of
+    different levels. E30 already has all of these operations; what is new is the number of blocks.
+    The open question is the gather: a 16 × 16 block face has 64 nodes (256 B), while a gather is
+    efficient on a TPU only above about 1 KiB per index (E6).
+]
+
+== Next steps
+
+#[
+  #set text(size: 16pt)
+  + *Block layout for AMR*: fixed-size element blocks with mortars between them; measure how the
+    time depends on the block size (the gather) on the v5e and the A40.
+  + *Mortars in the Pallas kernel*: the per-tree-level mesh with one kernel per RK stage, as in E29.
+  + *Profile*: why is the multi-level mesh faster per node than the uniform one (v5e 0.19 vs 0.34–0.42
+    ns per node and `rhs!`)? The uniform tree-block path may be leaving speed on the table.
+  + *3D*: the same with `P4estMesh{3}` (4 small faces per mortar).
+]
+
+#small[
+  Code: `experiments/e12_p4est_array.jl`; notes: `notes/2026-10-29-e29-…` and
+  `notes/2026-11-30-e30-…` in the private experiment repository.
+]
