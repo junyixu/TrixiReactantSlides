@@ -8,7 +8,7 @@
     title: [Unstructured meshes on TPUs],
     subtitle: [Array code on unstructured, locally refined and nonconforming P4est meshes],
     author: [Junyi Xu],
-    date: datetime(year: 2026, month: 12, day: 1),
+    date: datetime(year: 2026, month: 11, day: 30),
     institution: [Summer research],
   ),
 )
@@ -47,7 +47,7 @@
 
 #outline(title: none, indent: 1em, depth: 1)
 
-= The question
+= Setup
 
 == How far is the array code from unstructured meshes?
 
@@ -56,8 +56,8 @@
   gutter: 1em,
   [
     #set text(size: 15pt)
-    Your question: is there a hard limit for unstructured meshes, or only a different way to
-    write them? I compared meshes that differ *only* in connectivity and refinement:
+    Goal: find out whether unstructured meshes set a hard limit for the array code, or only need
+    a different data layout. Test: meshes that differ *only* in connectivity and refinement.
 
     - *Fixed*: Trixi's "flag" domain (curved), linear advection, Dirichlet boundaries,
       polynomial degree 3, weak form, Float32.
@@ -85,7 +85,7 @@
   ],
 )
 
-== Your two examples, and one difference
+== Test cases: two Trixi flag elixirs
 
 #[
   #set text(size: 17pt)
