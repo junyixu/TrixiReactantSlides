@@ -319,11 +319,17 @@
 #[
   #set text(size: 16pt)
   + *Block layout for AMR*: fixed-size element blocks with mortars between them; measure how the
-    time depends on the block size (the gather) on the v5e and a GPU.
-  + *Mortars in the Pallas kernel*: the per-tree-level mesh with one kernel per RK stage, as in E29.
-  + *Profile*: why is the multi-level mesh faster per node than the uniform one (v5e 0.19 vs 0.34–0.42
-    ns per node and `rhs!`)? The uniform tree-block path may be leaving speed on the table.
-  + *3D*: the same with `P4estMesh{3}` (4 small faces per mortar).
+    time depends on the block size on the v5e and a GPU. \
+    #small[_Why_: local refinement inside a tree (real AMR) still needs the per-element gather, 24–27×
+    slower on the TPU. With blocks, slices work again and only block-to-block faces need a gather;
+    the TPU charges per gather index, so larger blocks should be cheaper.]
+  + *Mortars in the Pallas kernel*: the per-tree-level mesh with one kernel per RK stage, as in E29. \
+    #small[_Why_: mortars exist only in the XLA code, where a step costs 2.7× more on the v5e than on
+    an A40. The fused Pallas kernel was much faster in E29, so this is needed for a fair comparison.]
+  + *Profile*: why is the multi-level mesh faster per node than the uniform one (v5e 0.19 vs
+    0.34–0.42 ns per node and `rhs!`)? \
+    #small[_Why_: it should be the other way round. The uniform tree-block path may be leaving speed
+    on the table, so structured and unstructured meshes might both get faster.]
 ]
 
 #small[
