@@ -121,6 +121,9 @@
   [A40, Trixi's KA kernels], [≈ 37 ms], [≈ 37 ms],
   [A40, array code, gather], [33.2 ms], [36.9 ms],
   [A40, array code, tree blocks], [28.1 ms], [30.5 ms],
+  [V100, Trixi's KA kernels], [≈ 49 ms], [≈ 46 ms],
+  [V100, array code, gather], [31.9 ms], [31.5 ms],
+  [V100, array code, tree blocks], [19.6 ms], [19.5 ms],
   [v5e, array code, gather], [out of memory#super[a]], [out of memory#super[a]],
   [v5e, array code, tree blocks], [46.7 ms], [—],
   [v5e, array code, slices (`faces`)], [—], [27.2 ms],
@@ -133,7 +136,7 @@
     1%) on both XLA and Pallas. The unstructured connectivity costs only the gather between trees:
     96 indices, each a whole tree face.
   - What is slow on the TPU is one gather per element face (25–40× slower than slices at 393 k
-    elements). On the A40 the same gather code is a bit faster than Trixi's own kernels.
+    elements). On both GPUs the same gather code is faster than Trixi's own kernels.
 ]
 
 #small[
@@ -236,28 +239,30 @@
 #small[#super[a] One program for the whole time loop; with host loops (best for the gather at 245 k
   elements) about 5 × `rhs!`.]
 
-== The same code on an A40
+== The same code on GPUs (A40, V100)
 
 983 k elements ($L = 7$), time per RK step, Float32:
 
 #table(
   columns: (2.4fr, auto, auto, auto),
-  [], [*A40*], [*v5e*], [*v5e / A40*],
-  [gather, per-tree levels (unstructured)], [19.6 ms], [≈ 400 ms], [≈ 20×],
-  [gather, local refinement (unstructured)], [19.8 ms], [—], [],
-  [multi-level tree blocks (unstructured)], [*12.9 ms*], [17.0 ms], [1.3×],
-  [multi-level tree blocks (brick)], [14.0 ms], [17.1 ms], [1.2×],
+  [], [*A40*], [*V100*], [*v5e*],
+  [gather, per-tree levels (unstructured)], [19.6 ms], [17.5 ms], [≈ 400 ms],
+  [gather, local refinement (unstructured)], [19.8 ms], [17.5 ms], [—],
+  [multi-level tree blocks (unstructured)], [12.9 ms], [*9.76 ms*], [17.0 ms],
+  [multi-level tree blocks (brick)], [14.0 ms], [9.81 ms], [17.1 ms],
 )
 
 #[
-  #set text(size: 15pt)
-  - On the GPU the gather is cheap: tree blocks are only 1.5× faster. *Local refinement on a GPU
+  #set text(size: 14pt)
+  - On GPUs the gather is cheap: tree blocks are only 1.5–1.8× faster. *Local refinement on a GPU
     needs nothing new*; on a TPU it needs a new data layout (next slide).
-  - With XLA alone the A40 is faster and cheaper per step (\$0.59/h vs about \$1.20/h for an on-demand
-    v5e): 2.7× lower cost per step. The TPU wins only with Pallas kernels (E26–E29), which do not
-    have mortars yet.
-  - Trixi's GPU (KernelAbstractions) path does not support mortars, so there is no Trixi GPU
-    baseline for these meshes.
+  - The array code follows memory bandwidth (V100 900 GB/s, A40 696 GB/s); Trixi's own kernels do
+    not: at 1.57 M elements (E29) one `rhs!` takes 3.3 vs 5.1 ms for the array code (V100 vs A40), but
+    9.8 vs 7.4 ms for Trixi's KA kernels.
+  - Cost per step with XLA alone: the A40 (\$0.59/h) is cheapest; an on-demand V100 on GCP (about
+    \$2.9/h) costs 3.7× the A40 and 1.4× the v5e (about \$1.20/h). The TPU wins only with Pallas
+    kernels (E26–E29), which do not have mortars yet.
+  - Trixi's GPU (KernelAbstractions) path does not support mortars: no Trixi GPU baseline here.
 ]
 
 = Summary and next steps
@@ -266,7 +271,7 @@
 
 #table(
   columns: (2fr, 1.1fr, 1.1fr, 1.6fr),
-  [*Mesh*], [*A40, XLA*], [*v5e, XLA*], [*v5e, Pallas*],
+  [*Mesh*], [*GPU, XLA*], [*v5e, XLA*], [*v5e, Pallas*],
   [unstructured, uniform], [#ok], [#ok tree blocks], [#ok (E29)],
   [unstructured, per-tree levels (mortars between trees)], [#ok], [#ok multi-level tree blocks],
   [#warn mortars not yet in the kernel],
@@ -290,7 +295,7 @@
 #[
   #set text(size: 16pt)
   + *Block layout for AMR*: fixed-size element blocks with mortars between them; measure how the
-    time depends on the block size (the gather) on the v5e and the A40.
+    time depends on the block size (the gather) on the v5e and a GPU.
   + *Mortars in the Pallas kernel*: the per-tree-level mesh with one kernel per RK stage, as in E29.
   + *Profile*: why is the multi-level mesh faster per node than the uniform one (v5e 0.19 vs 0.34–0.42
     ns per node and `rhs!`)? The uniform tree-block path may be leaving speed on the table.
