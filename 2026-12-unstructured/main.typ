@@ -299,7 +299,7 @@
   [unstructured, uniform], [#ok], [#ok tree blocks], [#ok (E29)],
   [unstructured, per-tree levels (mortars between trees)], [#ok], [#ok multi-level tree blocks],
   [#warn mortars not yet in the kernel],
-  [local refinement inside trees (AMR)], [#ok gather], [#warn gather 20× slower], [#no needs block layout],
+  [local refinement inside trees (AMR)], [#ok gather], [#warn gather 24–27× slower (`rhs!`)], [#no needs block layout],
 )
 
 #[
@@ -320,8 +320,8 @@
   #set text(size: 16pt)
   + *Block layout for AMR*: fixed-size element blocks with mortars between them; measure how the
     time depends on the block size on the v5e and a GPU. \
-    #small[_Why_: local refinement inside a tree (real AMR) still needs the per-element gather, 24–27×
-    slower on the TPU. With blocks, slices work again and only block-to-block faces need a gather;
+    #small[_Why_: local refinement inside a tree (real AMR) still needs the per-element gather: `rhs!` 24–27×
+    slower than tree blocks on the v5e (L = 7). With blocks, slices work again and only block-to-block faces need a gather;
     the TPU charges per gather index, so larger blocks should be cheaper.]
   + *Mortars in the Pallas kernel*: the per-tree-level mesh with one kernel per RK stage, as in E29. \
     #small[_Why_: mortars exist only in the XLA code, where a step costs 2.7× more on the v5e than on
