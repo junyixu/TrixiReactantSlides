@@ -61,8 +61,8 @@
 
     - *Fixed*: Trixi's "flag" domain (curved), linear advection, Dirichlet boundaries,
       polynomial degree 3, weak form, Float32.
-    - *Unstructured*: Trixi's Abaqus file, 24 trees. *Structured*: a 4 × 6 brick of trees, same
-      mapping. Both are `P4estMesh`.
+    - *Unstructured*: Abaqus mesh, 24 trees. *Structured*: a 4 × 6 brick of trees, same mapping.
+      Both are `P4estMesh` (next slide).
     - *E29 (uniform)*: every tree refined $L$ times.
     - *E30 (new)*: refined $L$ times, then *half of the domain once more*: 12 of the 24 trees as a
       whole (#hi[per-tree levels], mortars only between trees), or the left half of every tree
@@ -84,6 +84,30 @@
     #text(size: 11pt, fill: luma(70))[Thick: trees; thin: elements. 2 of the 24 trees.]
   ],
 )
+
+== Your two examples, and one difference
+
+#[
+  #set text(size: 17pt)
+  - *Unstructured*: `p4est_2d_dgsem/elixir_advection_unstructured_flag.jl`. I use its Abaqus mesh
+    (24 trees) as it is.
+  - *Structured*: `structured_2d_dgsem/elixir_advection_waving_flag.jl`. Same `f1`–`f4` and
+    transfinite mapping, same physics.
+
+  #block(stroke: 1.5pt + orange, inset: 0.8em, radius: 4pt)[
+    #hi[Difference]: for the structured mesh I do *not* run `StructuredMesh`. I put the same mapping
+    on a `P4estMesh((4, 6))` brick of trees, with the same number of elements as the unstructured
+    mesh.
+  ]
+
+  Why:
+  - The project's scope is `P4estMesh`: the array prototype and Trixi's GPU (KernelAbstractions)
+    path are both built on it.
+  - Then the two meshes differ *only* in connectivity (tree neighbours and orientations); data
+    structures, kernels and element count are the same. Any time difference comes from the
+    connectivity.
+  - Cost: the waving-flag elixir itself (with `StructuredMesh`) is not run.
+]
 
 == Ways to find the neighbours of a face
 
