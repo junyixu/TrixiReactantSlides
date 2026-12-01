@@ -332,7 +332,8 @@
     on the table, so structured and unstructured meshes might both get faster.]
 ]
 
-#small[
-  Code: `experiments/e12_p4est_array.jl`; notes: `notes/2026-10-29-e29-…` and
-  `notes/2026-11-30-e30-…` in the private experiment repository.
-]
+// TODO: private experiment repository
+// #small[
+//   Code: `experiments/e12_p4est_array.jl`; notes: `notes/2026-10-29-e29-…` and
+//   `notes/2026-11-30-e30-…` in the private experiment repository.
+// ]

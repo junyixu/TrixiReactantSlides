@@ -76,9 +76,10 @@
 #progress-table(
   [replace the `Symbol`s in `node_indices` by an enum (Trixi PR \#3332)],
   [With the PR, Trixi's own kernels raise without my integer workarounds. Only a small adapter
-    remains, which stores the enum values as `Int8`, because `UInt8` hits a Reactant bug
-    (#repo-issue(6)). The array code does not need the PR. #repo-issue(9) explains why `Symbol`s
-    cannot go into XLA arrays and how I tested the PR.],
+    remains, which stores the enum values as `Int8`, because `UInt8` hits a Reactant bug.
+    /* TODO: private repository: (#repo-issue(6)) */ The array code does not need the PR.
+    /* TODO: private repository: #repo-issue(9) explains why `Symbol`s cannot go into XLA arrays
+    and how I tested the PR. */],
   [#ok tested],
   [get Reactant running first: it will expose low-level problems],
   [3 issues reported to Reactant.jl, fixes for 2 of them as pull requests],
@@ -86,12 +87,13 @@
   [your question: could rewritten KA kernels be as fast without Reactant?],
   [Unrolling the node loops lets Reactant raise FullSweepGlobal, but on an A100 without Reactant
     it makes the kernel 7–9× slower (26–29 ms instead of 3.3–4.1 ms). One KA kernel for the whole
-    RK stage, like the Pallas kernel, is not written yet (#repo-issue(12), analysis in
-    #repo-issue(14)).],
+    RK stage, like the Pallas kernel, is not written yet.
+    /* TODO: private repository: (#repo-issue(12), analysis in #repo-issue(14)) */],
   [#warn next step 1],
 )
 
-#small[Numbers such as \#6 link to issues in my repository TrixiReactant.jl.]
+// TODO: private repository
+// #small[Numbers such as \#6 link to issues in my repository TrixiReactant.jl.]
 
 = Background: slices and gathers
 
@@ -671,10 +673,10 @@ them:
 #[
   #set text(size: 15pt)
   + *The same fusion on an A100*: put Trixi's HalfSweep, the surface terms, the sources and the RK
-    update into one CUDA kernel, and compare it with the fused Pallas kernel (#repo-issue(12)). An
+    update into one CUDA kernel, and compare it with the fused Pallas kernel. /* TODO: private repository: (#repo-issue(12)) */ An
     A100 has 2.5× the bandwidth of a v5e, so if the kernel is bandwidth-bound, an RK step should take
-    about 8 ms (v5e: 18.2 ms). This comparison decides whether TPUs pay off; #repo-issue(14)
-    estimates the costs.
+    about 8 ms (v5e: 18.2 ms). This comparison decides whether TPUs pay off.
+    /* TODO: private repository: #repo-issue(14) estimates the costs. */
   + *Package extension*: turn the array code into a Reactant backend for Trixi's P4est solver.
   + *KA 0.10 with Reactant*: check that 4D kernels raise without the workaround (\#844).
   + *More Pallas kernels*: write them for other equations and unstructured meshes, but only if
@@ -698,7 +700,7 @@ them:
     As a package extension it would probably also have to use Trixi's own `solve` (OrdinaryDiffEq)
     and callbacks instead of my RK loop, which I have not tried with Reactant yet. Is that worth
     maintaining in Trixi? Either way, anyone in your group who wants to fuse the kernels on an A100
-    can start from the prototype code now
-    (#link("https://github.com/junyixu/TrixiReactant.jl")[TrixiReactant.jl], #repo-issue(12)).
+    can start from the prototype code now.
+    /* TODO: private repository: (#link("https://github.com/junyixu/TrixiReactant.jl")[TrixiReactant.jl], #repo-issue(12)) */
   - AD: find a potential application (maybe in November).
 ]
