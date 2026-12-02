@@ -289,6 +289,60 @@
   - Trixi's GPU (KernelAbstractions) path does not support mortars: no Trixi GPU baseline here.
 ]
 
+= 3D (E31)
+
+== The same test in 3D
+
+#[
+  #set text(size: 15pt)
+  - *Elixir*: `p4est_3d_dgsem/elixir_advection_unstructured_curved.jl`: linear advection in
+    $[-1, 1]^3$ with a curved mapping, Dirichlet boundaries, polynomial degree 3, weak form, Float32.
+  - *Unstructured*: its Abaqus mesh, 68 trees. *Structured*: the same mapping on a
+    `P4estMesh((4, 4, 4))` brick, 64 trees. 68 trees do not form a brick, so the brick has 6% fewer
+    elements and I compare times *per node*.
+  - *Refined* (gather only): half of the trees once more, or half of every tree once more, as in
+    E30. In 3D each mortar has 4 small faces. With mortars I use CFL 0.6 (the elixir uses 1.2).
+  - Same domain (volume 8.0013 vs 8.0008), but the unstructured element volumes vary by 16× (brick:
+    1.5×), so it needs smaller time steps (11 vs 3 steps to $t = 0.1$).
+]
+
+#table(
+  columns: (2.6fr, 1.6fr),
+  [*Check*], [*Result*],
+  [`rhs!` vs Trixi, Float64, CPU: gather (all 6 meshes, up to 566 mortars), tree blocks (7 face
+    orientations), slices], [$<= 1.3 dot 10^(-12)$],
+  [whole simulation to $t = 0.1$: Float32 on the v5e vs Trixi Float64, gather and tree blocks],
+  [#ok all within test tolerance, same number of steps],
+)
+
+== 3D speed on the TPU: unstructured = structured with tree blocks
+
+$L = 4$: 279 k / 262 k elements (17.8 / 16.8 M nodes), v5e, Float32:
+
+#table(
+  columns: (2.2fr, auto, auto, auto),
+  [], [*`rhs!`*], [*per node*], [*RK step*#super[a]],
+  [*tree blocks*, unstructured / brick], [*23.1 / 21.9 ms*], [*1.30 / 1.31 ns*], [*115.9 / 109.6 ms*],
+  [gather, unstructured / brick], [89.1 / 63.3 ms], [5.0 / 3.8 ns], [300.0 / 185.5 ms],
+  [slices (`faces`), brick only], [11.9 ms], [0.71 ns], [68.8 ms],
+)
+
+#[
+  #set text(size: 15pt)
+  - With tree blocks the unstructured and the brick mesh take the same time per node, as in 2D.
+  - The gather is only 2.9–3.9× slower than tree blocks (2D: 24–27×). A possible reason, not
+    verified: a 3D element face has 16 nodes (2D: 4), so each gather index reads 4× more data.
+  - Mortars cost nothing measurable: at $L = 3$ the refined meshes take 4.3–4.6 ns per node and
+    `rhs!` with the gather (unstructured), the uniform mesh 4.2 ns.
+  - Not explained yet: tree blocks are 1.8× slower than slices on the brick, and a 3D RK step costs
+    3.5–6× more per node than in 2D (1.86 ns E29, 1.08 ns E30).
+]
+
+#small[
+  #super[a] Fastest way to run the time loop: host loop per RK stage (tree blocks), per RK step
+  (gather); slices: one program for 10 steps.
+]
+
 = Summary and next steps
 
 == Answer: no hard limit, but the layout matters on TPUs
@@ -299,14 +353,15 @@
   [unstructured, uniform], [#ok], [#ok tree blocks], [#ok (E29)],
   [unstructured, per-tree levels (mortars between trees)], [#ok], [#ok multi-level tree blocks],
   [#warn mortars not yet in the kernel],
-  [local refinement inside trees (AMR)], [#ok gather], [#warn gather 24–27× slower (`rhs!`)], [#no needs block layout],
+  [local refinement inside trees (AMR)], [#ok gather], [#warn gather 24–27× slower (`rhs!`, 2D)], [#no needs block layout],
 )
 
 #[
   #set text(size: 15pt)
   - On a TPU the cost is set by the *number of gather indices*, not by whether the mesh is unstructured.
     Whatever can be grouped into large regular blocks (trees, or levels of trees) runs at slice speed,
-    mortars included.
+    mortars included. The same holds in 3D (E31), where the per-element gather is much less
+    expensive (2.9–3.9× slower than tree blocks).
   - True AMR refines inside the trees, so the blocks must be smaller and fixed in size, for example
     16 × 16 elements: slices inside a block, block faces gathered, mortars between blocks of
     different levels. E30 already has all of these operations; what is new is the number of blocks.
@@ -328,8 +383,12 @@
     an A40. The fused Pallas kernel was much faster in E29, so this is needed for a fair comparison.]
   + *Profile*: why is the multi-level mesh faster per node than the uniform one (v5e 0.19 vs
     0.34–0.42 ns per node and `rhs!`)? \
-    #small[_Why_: it should be the other way round. The uniform tree-block path may be leaving speed
-    on the table, so structured and unstructured meshes might both get faster.]
+    In 3D: why are tree blocks 1.8× slower than slices, and why does a node cost 3.5–6× more than in
+    2D? \
+    #small[_Why_: the multi-level mesh should be slower, not faster. The uniform tree-block path may
+    be leaving speed on the table, so structured and unstructured meshes might both get faster. For
+    3D my guess is the layout: the last array dimension is the number of trees (64 or 68), not a
+    multiple of 128, so the TPU pads it.]
 ]
 
 // TODO: private experiment repository
